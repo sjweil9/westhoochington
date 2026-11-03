@@ -10,7 +10,9 @@ class AnthropicAdapterTest < ActiveSupport::TestCase
   test "extracts text from a successful response" do
     body = { content: [{ type: "text", text: '{"sql": "SELECT 1"}' }] }.to_json
 
-    assert_equal '{"sql": "SELECT 1"}', @adapter.send(:handle_response, FakeResponse.new("200", body))
+    parsed = @adapter.send(:handle_response, FakeResponse.new("200", body))
+
+    assert_equal '{"sql": "SELECT 1"}', @adapter.send(:extract_text, parsed)
   end
 
   test "raises RateLimitError on 429" do
@@ -39,8 +41,16 @@ class AnthropicAdapterTest < ActiveSupport::TestCase
     body = { content: [] }.to_json
 
     assert_raises(LlmAdapters::ApiError) do
-      @adapter.send(:handle_response, FakeResponse.new("200", body))
+      @adapter.send(:extract_text, @adapter.send(:handle_response, FakeResponse.new("200", body)))
     end
+  end
+
+  test "returns the full parsed body for create_message callers" do
+    body = { content: [{ type: "thinking", thinking: "" }, { type: "text", text: "hi" }], stop_reason: "end_turn" }.to_json
+    parsed = @adapter.send(:handle_response, FakeResponse.new("200", body))
+
+    assert_equal "end_turn", parsed["stop_reason"]
+    assert_equal %w[thinking text], parsed["content"].map { |block| block["type"] }
   end
 
   test "raises ApiError on unparseable success bodies" do

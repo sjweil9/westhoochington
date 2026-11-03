@@ -235,4 +235,8 @@ class QuerySchemaBuilder
       Respond ONLY with the JSON object. No markdown, no explanation, no code fences.
     PROMPT
   end
+
+  # Shared with NewsletterPromptBuilder, whose SQL tool queries the same
+  # allowlisted tables. None of these depend on the asking user.
+  public :schema_ddl, :schema_guide, :seasons_played_by_user_id, :compress_years
 end

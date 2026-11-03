@@ -30,22 +30,31 @@ module LlmAdapters
         messages: messages
       }
 
-      handle_response(post_request(body))
+      extract_text(handle_response(post_request(body)))
+    end
+
+    # Sends a full Messages API request body and returns the parsed response
+    # hash (content blocks, stop_reason, usage). Callers that run tool loops
+    # need every content block — thinking blocks included — to append the
+    # assistant turn back unchanged, so nothing is extracted here.
+    def create_message(body, timeout: REQUEST_TIMEOUT, betas: [])
+      handle_response(post_request(body, timeout: timeout, betas: betas))
     end
 
     private
 
-    def post_request(body)
+    def post_request(body, timeout: REQUEST_TIMEOUT, betas: [])
       http = Net::HTTP.new(API_HOST, 443)
       http.use_ssl = true
       http.open_timeout = OPEN_TIMEOUT
-      http.read_timeout = REQUEST_TIMEOUT
-      http.write_timeout = REQUEST_TIMEOUT if http.respond_to?(:write_timeout=)
+      http.read_timeout = timeout
+      http.write_timeout = timeout if http.respond_to?(:write_timeout=)
 
       request = Net::HTTP::Post.new(API_PATH)
       request["content-type"] = "application/json"
       request["x-api-key"] = api_key
       request["anthropic-version"] = ANTHROPIC_VERSION
+      request["anthropic-beta"] = betas.join(",") if betas.any?
       request.body = body.to_json
 
       http.request(request)
@@ -60,7 +69,7 @@ module LlmAdapters
 
       case status
       when 200
-        extract_text(response.body)
+        parse_body(response.body)
       when 429
         raise LlmAdapters::RateLimitError, "Anthropic rate limit (status 429)"
       when 529
@@ -70,14 +79,17 @@ module LlmAdapters
       end
     end
 
-    def extract_text(body)
-      parsed = JSON.parse(body)
+    def parse_body(body)
+      JSON.parse(body)
+    rescue JSON::ParserError
+      raise LlmAdapters::ApiError, "Anthropic response was not valid JSON"
+    end
+
+    def extract_text(parsed)
       text = parsed.dig("content", 0, "text")
       raise LlmAdapters::ApiError, "Anthropic response contained no text content" if text.blank?
 
       text
-    rescue JSON::ParserError
-      raise LlmAdapters::ApiError, "Anthropic response was not valid JSON"
     end
 
     def error_message(body)

@@ -141,6 +141,19 @@ namespace :newsletter do
     end
   end
 
+  desc "Send a preview of the weekly newsletter (LLM sections included) to one league member, default admin"
+  task :preview, [:week, :year, :email] => :environment do |_t, args|
+    week = (args[:week].presence || Time.now.strftime('%U').to_i - 36).to_i
+    year = (args[:year].presence || Date.today.year).to_i
+    email = args[:email].presence || User::ADMIN_LIST.first
+    abort "Preview only covers regular season weeks 1-13 (got #{week})" unless (1..13).cover?(week)
+    abort "#{email} is not a league member email" unless User.exists?(email: email)
+
+    puts "Sending newsletter preview for #{year} week #{week} to #{email}..."
+    UserNotificationsMailer.send_newsletter([email], week, year, true).deliver
+    puts "Sent. Logs tagged [Newsletter] show token usage, queries, and any fallback reason."
+  end
+
   desc "Initial load for old yaml-based messages to new model"
   task :load_messages => :environment do
     NewsletterMessage::CATEGORIES.each do |category, object|

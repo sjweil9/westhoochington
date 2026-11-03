@@ -179,11 +179,7 @@ class StatsQueryService
   end
 
   def execute_readonly_sql(sql)
-    ActiveRecord::Base.transaction do
-      ActiveRecord::Base.connection.execute("SET LOCAL statement_timeout = '#{STATEMENT_TIMEOUT_MS}'")
-      ActiveRecord::Base.connection.execute("SET TRANSACTION READ ONLY")
-      ActiveRecord::Base.connection.exec_query(sql).to_a
-    end
+    ReadonlySqlRunner.run(sql, timeout_ms: STATEMENT_TIMEOUT_MS)
   rescue PG::ReadOnlySqlTransaction => e
     Rails.logger.warn("[StatsQueryService] Read-only violation: #{e.message}")
     raise QueryError, "I couldn't answer that question. Try rephrasing it."

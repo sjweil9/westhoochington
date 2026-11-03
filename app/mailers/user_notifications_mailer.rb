@@ -11,15 +11,20 @@ class UserNotificationsMailer < ApplicationMailer
     mail(to: "stephen.weil@gmail.com", subject: "WestHoochIngton Keep Alive")
   end
 
-  def send_newsletter(emails, week, year)
+  # preview: send to the given emails only, with a [PREVIEW] subject and a
+  # note when the LLM content fell back to templates (newsletter:preview).
+  def send_newsletter(emails, week, year, preview = false)
     set_basic_variables(week, year)
+    @preview = preview
     @overperformer = @users.sort_by { |a| -a.send("points_above_average_for_week_#{@year}", @week) }.first
     @outprojector = @users.sort_by { |a| -a.send("points_above_projection_for_week_#{@year}", @week) }.first
     @narrowest = @games.sort_by { |a| a.margin.abs }.first
     @largest = @games.sort_by { |a| -a.margin.abs }.first
     @high_score = @games.detect { |game| game.weekly_high_score?(@games) }
-    set_random_messages!
-    mail(to: emails, subject: "Weekly Westhoochington - #{year} ##{week}")
+    @show_overperformer = @week > 1 && @games.none?(&:playoff?)
+    set_llm_messages! || set_random_messages!
+    subject = "Weekly Westhoochington - #{year} ##{week}"
+    mail(to: emails, subject: preview ? "[PREVIEW] #{subject}" : subject)
   end
 
   def send_playoff_newsletter(emails, week, year)
@@ -200,6 +205,41 @@ class UserNotificationsMailer < ApplicationMailer
     @projections_message = random_projections_message
     @standings_message = random_standings_message
     @mis_header, @mis_body_lines = random_mis_message
+  end
+
+  # LLM-written sections (NewsletterContentService). Returns false when the
+  # caller should fall back to the template messages.
+  def set_llm_messages!
+    result = NewsletterContentService.new(week: @week, year: @year, featured: newsletter_featured).call
+    @llm_failure_reason = result.failure_reason
+    return false unless result.success?
+
+    rendered = NewsletterContentRenderer.new(link_builder: ->(user_id) { user_profile_url(user_id) })
+                                        .render(result.sections)
+    @high_score_message = rendered["high_score"]
+    @narrowest_cucking_message = rendered["narrowest"]
+    @biggest_bagging_message = rendered["biggest"]
+    @overperformer_message = rendered["overperformer"]
+    @projections_message = rendered["projections"]
+    @standings_message = rendered["standings"]
+    @mis_header = rendered["mir_header"]
+    @mis_body_lines = rendered["mir_body"]
+    @movers_lines = rendered["movers_and_shakers"]
+    @record_books_intro = rendered["record_books_intro"]
+    @robots_think = rendered["robots_think"]
+    true
+  end
+
+  def newsletter_featured
+    {
+      high_score: @high_score,
+      narrowest: @narrowest,
+      largest: @largest,
+      overperformer: @show_overperformer ? @overperformer : nil,
+      outprojector: @outprojector,
+      trend_breakers: @trend_breakers,
+      record_setters: @record_setters
+    }
   end
 
   def set_random_playoff_messages!

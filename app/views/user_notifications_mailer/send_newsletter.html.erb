@@ -11,7 +11,7 @@
 <p><%= @narrowest_cucking_message %></p>
 <h3>Biggest T-Bagging of the Week</h3>
 <p><%= @biggest_bagging_message %></p>
-<% if @week > 1 && @games.none?(&:playoff?) %>
+<% if @show_overperformer %>
   <h3>Biggest Over-Performer</h3>
   <p><%= @overperformer_message %></p>
 <% end %>
@@ -68,7 +68,11 @@
   </tbody>
 </table>
 <h3>Movers and Shakers</h3>
-<% if @trend_breakers[:tie].empty? && @trend_breakers[:lead].empty? %>
+<% if @movers_lines.present? %>
+  <% @movers_lines.each do |line| %>
+    <p><%= line %></p>
+  <% end %>
+<% elsif @trend_breakers[:tie].empty? && @trend_breakers[:lead].empty? %>
 <p>Nobody broke any historical trends this week. Guess sometimes the earth just keeps turning...</p>
 <% else %>
   <% @trend_breakers[:tie].each do |game| %>
@@ -83,7 +87,7 @@
 <% end %>
 <% if @record_setters.values.any?(&:present?) %>
   <h3>Into the Record Books</h3>
-<p>The record books got a shake up this week.</p>
+<p><%= @record_books_intro || 'The record books got a shake up this week.' %></p>
 <% if @record_setters[:high_scores].present? %>
   <p>We had <%= @record_setters[:high_scores].size %> new <%= @record_setters[:high_scores].size == 1 ? 'entry' : 'entries' %> into the Top 10 all-time high scores:</p>
 <ul>
@@ -156,5 +160,14 @@
   <p>No bets were resolved this week. Booooorrrinnngggg!</p>
 <% end %>
   <p><a href="http://www.westhoochington.com/side_bets">Go get it in for next week, boys!</a></p>
+<% if @robots_think.present? %>
+  <h3>What the robots think</h3>
+  <% @robots_think.each do |paragraph| %>
+    <p><%= paragraph %></p>
+  <% end %>
+<% end %>
+<% if @preview && @llm_failure_reason %>
+  <p><em>Preview note: LLM content fell back to templates: <%= @llm_failure_reason %></em></p>
+<% end %>
   </body>
 </html>
