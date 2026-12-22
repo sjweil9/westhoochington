@@ -3,13 +3,14 @@ class SideBetsController < ApplicationController
   before_action :set_bet_types, only: %i[index pending resolved]
 
   def index
-    offset = (Time.now.monday? || Time.now.sunday?) ? 35 : 34
-    @current_week = [Time.now.strftime('%U').to_i - offset, 1].max
-    @current_year = Date.today.year
+    @current_week = SeasonCalendar.current_week.clamp(1, 17)
+    @current_year = SeasonCalendar.season_year
+    # the second week of a playoff round plays on the round's games row
+    games_week = [15, 17].include?(@current_week) ? @current_week - 1 : @current_week
     @current_games =
       Game
         .unscoped
-        .where(season_year: Date.today.year, week: @current_week)
+        .where(season_year: @current_year, week: games_week)
         .all
         .order(created_at: :desc)
         .reject { |game| game.opponent_id > game.user_id }

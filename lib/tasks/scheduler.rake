@@ -15,10 +15,9 @@ namespace :stats do
 
   desc "This is also called by scheduler to load the next week of games"
   task :load_next_week_data => :environment do
-    unless Time.now.monday? || Time.now.in_time_zone('America/Chicago').hour < 7
-      offset = Time.now.sunday? || Time.now.monday? ? 35 : 34
-      current_week = Time.now.strftime('%U').to_i - offset
-      current_year = Time.now.strftime('%Y')
+    current_week = SeasonCalendar.live_load_week
+    current_year = SeasonCalendar.season_year.to_s
+    if current_week && !(Time.now.monday? || Time.now.in_time_zone('America/Chicago').hour < 7)
       puts "Starting weekly data load for week #{current_week} year #{current_year}..."
       LoadWeeklyDataJob.perform_now(current_week, current_year, skip_calculated_stats: true)
       puts "Completed weekly data load."

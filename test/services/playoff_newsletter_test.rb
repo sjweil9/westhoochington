@@ -84,6 +84,34 @@ class PlayoffNewsletterTest < ActiveSupport::TestCase
     assert_equal 2026, SeasonCalendar.season_year(Time.utc(2026, 12, 22))
   end
 
+  test "current week is the week in play on Sunday/Monday (Central time) and the next week from Tuesday" do
+    central = ActiveSupport::TimeZone["America/Chicago"]
+    {
+      central.local(2026, 9, 10, 19) => 1,   # Thursday opener
+      central.local(2026, 9, 13, 12) => 1,   # Sunday of week 1
+      central.local(2026, 9, 15, 9) => 2,    # Tuesday after week 1
+      central.local(2026, 12, 20, 18) => 15, # Sunday of week 15
+      central.local(2026, 12, 21, 21) => 15, # Monday night game (already Tuesday in UTC)
+      central.local(2026, 12, 22, 4) => 16,  # Tuesday 4am load
+      central.local(2026, 12, 26, 12) => 16,
+      central.local(2027, 1, 3, 12) => 17,   # Sunday of week 17, across New Year
+      central.local(2027, 1, 5, 4) => 18     # season over
+    }.each do |time, week|
+      assert_equal week, SeasonCalendar.current_week(time.utc), time.to_s
+    end
+    assert_equal 15, SeasonCalendar.current_week(Time.utc(2026, 12, 22, 3, 20)), "Monday night in Central"
+  end
+
+  test "the hourly live loader never touches a round's second week or the offseason" do
+    central = ActiveSupport::TimeZone["America/Chicago"]
+    assert_equal 14, SeasonCalendar.live_load_week(central.local(2026, 12, 13, 12).utc)
+    assert_nil SeasonCalendar.live_load_week(central.local(2026, 12, 20, 12).utc), "week 15 = round 1, week 2"
+    assert_equal 16, SeasonCalendar.live_load_week(central.local(2026, 12, 23, 12).utc)
+    assert_nil SeasonCalendar.live_load_week(central.local(2026, 12, 30, 12).utc), "week 17 = round 2, week 2"
+    assert_nil SeasonCalendar.live_load_week(central.local(2027, 1, 6, 12).utc), "season over"
+    assert_nil SeasonCalendar.live_load_week(central.local(2026, 8, 20, 12).utc), "preseason"
+  end
+
   test "round 1 brackets follow the lowest points-for sacko rule, not seeds 9-12" do
     add_round(14, @round_one, finished: false)
     bracket = PlayoffBracket.new(year: YEAR, week: 14)

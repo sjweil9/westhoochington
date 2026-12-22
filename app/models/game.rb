@@ -194,8 +194,7 @@ class Game < ApplicationRecord
   end
 
   def current_week
-    offset = (Time.now.sunday? || Time.now.monday?) ? 35 : 34
-    Time.now.strftime('%U').to_i - offset
+    SeasonCalendar.current_week
   end
 
   (1..17).each do |week_num|
