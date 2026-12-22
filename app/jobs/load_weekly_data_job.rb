@@ -60,7 +60,9 @@ class LoadWeeklyDataJob < ApplicationJob
 
       if [15, 17].include?(week) && game
         next if game.loaded_second_week_data
-        
+
+        game.first_week_active_total = game.active_total
+        game.first_week_opponent_active_total = game.opponent_active_total
         game.active_total += game_update_fields[:active_total]
         game.bench_total += game_update_fields[:bench_total]
         game.projected_total += game_update_fields[:projected_total]

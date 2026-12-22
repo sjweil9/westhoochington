@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema.define(version: 2026_10_05_120000) do
+ActiveRecord::Schema.define(version: 2026_12_22_120000) do
 
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
@@ -144,6 +144,8 @@ ActiveRecord::Schema.define(version: 2026_10_05_120000) do
     t.boolean "started"
     t.boolean "finished"
     t.boolean "loaded_second_week_data"
+    t.float "first_week_active_total"
+    t.float "first_week_opponent_active_total"
     t.index ["user_id"], name: "index_games_on_user_id"
   end
 

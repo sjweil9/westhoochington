@@ -88,6 +88,11 @@ etc. are the COMBINED two-week totals.
   AND week < 14)`. Mention playoff exclusion only if the user asked about it.
 - For playoff/championship score questions, use the combined totals as-is
   (that is how a playoff round is scored in this league).
+- `first_week_active_total` / `first_week_opponent_active_total`: the first
+  week's scores of a two-week playoff round, recorded from the 2026 playoffs
+  on (NULL for earlier seasons and regular season rows). Second-week score =
+  `active_total - first_week_active_total`. Use these for "blew a lead" /
+  "comeback" questions.
 
 ## Season Results
 

@@ -111,9 +111,28 @@ class PlayoffNewsletterDigestBuilder < NewsletterDigestBuilder
       (@bracket.round_complete? ? :loser : :trailer) => tied ? nil : token(trailer),
       tied: tied,
       margin: round(game.margin.abs),
+      by_week: week_split(game),
       lifetime_head_to_head_for_higher_seed: lifetime_record(game.user_id, game.opponent_id),
       previous_playoff_round: @bracket.round == 2 ? previous_round_line(game) : nil
     }.compact
+  end
+
+  # Week-by-week scores once a round is complete (needs the first-week
+  # snapshot the loader takes when it merges the second week).
+  def week_split(game)
+    return nil unless @bracket.round_complete? && game.week_split?
+
+    first_margin = game.first_week_active_total - game.first_week_opponent_active_total
+    first_leader = if first_margin.positive? then game.user_id
+                   elsif first_margin.negative? then game.opponent_id
+                   end
+    {
+      first_week: { higher_seed: round(game.first_week_active_total), lower_seed: round(game.first_week_opponent_active_total),
+                    leader: first_leader && token(first_leader), margin: round(first_margin.abs) },
+      second_week: { higher_seed: round(game.second_week_active_total), lower_seed: round(game.second_week_opponent_active_total),
+                     margin: round((game.second_week_active_total - game.second_week_opponent_active_total).abs) },
+      first_week_leader_lost: !first_leader.nil? && first_leader != game.winner_id && (game.won? || game.lost?)
+    }
   end
 
   def team_entry(user_id, score, projected)

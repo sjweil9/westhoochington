@@ -135,6 +135,28 @@ class Game < ApplicationRecord
     (active_total - opponent_active_total).round(2)
   end
 
+  # Two-week playoff rounds: first-week totals are snapshotted when the second
+  # week is merged in (games loaded before Dec 2026 have no snapshot).
+  def first_week_active_total
+    attributes['first_week_active_total']&.to_f&.round(2)
+  end
+
+  def first_week_opponent_active_total
+    attributes['first_week_opponent_active_total']&.to_f&.round(2)
+  end
+
+  def week_split?
+    !first_week_active_total.nil? && !first_week_opponent_active_total.nil? && loaded_second_week_data
+  end
+
+  def second_week_active_total
+    week_split? ? (active_total - first_week_active_total).round(2) : nil
+  end
+
+  def second_week_opponent_active_total
+    week_split? ? (opponent_active_total - first_week_opponent_active_total).round(2) : nil
+  end
+
   def margin_of_victory
     won? ? margin : -margin
   end

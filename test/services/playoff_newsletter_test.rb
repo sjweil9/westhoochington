@@ -118,6 +118,28 @@ class PlayoffNewsletterTest < ActiveSupport::TestCase
     assert_equal [[5, 8], [7, 9], [10, 12]], seeds_of(groups[:irrelevance])
   end
 
+  test "post-round digest has the week-by-week split and flags a blown first-week lead" do
+    add_round(14, @round_one, finished: true)
+    # seed 1 won the round 120-100 but trailed 50-60 after week one; seed 2 led 70-40 and lost 101-110
+    game_1 = Game.unscoped.find_by(season_year: YEAR, week: 14, user_id: seed_user(1).id)
+    game_1.update!(first_week_active_total: 50.0, first_week_opponent_active_total: 60.0, loaded_second_week_data: true)
+    game_2 = Game.unscoped.find_by(season_year: YEAR, week: 14, user_id: seed_user(2).id)
+    game_2.update!(first_week_active_total: 70.0, first_week_opponent_active_total: 40.0, loaded_second_week_data: true)
+
+    assert_equal 70.0, game_1.second_week_active_total
+    digest = PlayoffNewsletterDigestBuilder.new(bracket: PlayoffBracket.new(year: YEAR, week: 15)).build
+    first, second = digest[:matchups][:championship][:games]
+
+    assert_equal tok(seed_user(4)), first[:by_week][:first_week][:leader]
+    assert first[:by_week][:first_week_leader_lost]
+    assert_equal 10.0, first[:by_week][:first_week][:margin]
+    assert_equal({ higher_seed: 31.0, lower_seed: 70.0, margin: 39.0 }, second[:by_week][:second_week])
+    assert second[:by_week][:first_week_leader_lost]
+    assert_nil digest[:matchups][:sacko][:games].first[:by_week], "no snapshot means no split"
+    assert_nil PlayoffNewsletterDigestBuilder.new(bracket: PlayoffBracket.new(year: YEAR, week: 14))
+                                             .build[:matchups][:championship][:games].first[:by_week]
+  end
+
   test "before 2026 the sacko bracket is seeds 9-12" do
     bracket = PlayoffBracket.new(year: YEAR, week: 14)
     bracket.seeds # memoize this season's seeds, then apply the old rule to them

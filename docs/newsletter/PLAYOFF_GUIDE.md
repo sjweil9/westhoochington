@@ -27,6 +27,11 @@
   - **Complete** (weeks 15 and 17): the scores are two-week totals and the
     results are final. Talk about who advanced, who was eliminated, and
     (after week 17) who won the title and who took the Sacko.
+- In a complete round each game may have `by_week`: each week's scores,
+  who led after week one and by how much, and `first_week_leader_lost`.
+  Blown leads and comebacks are the best playoff storylines; use them. A
+  game without `by_week` has no week-by-week data, so do not guess the
+  split.
 - Scores in a complete round are two-week totals, roughly double a normal
   week. Do not compare them to single-week scores, regular season averages
   or the record books as if they were one week.
