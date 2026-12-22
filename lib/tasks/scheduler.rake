@@ -143,12 +143,39 @@ namespace :newsletter do
   end
 
   desc "Send a preview of the weekly newsletter (LLM sections included) to one league member, default admin"
-  task :preview, [:week, :year, :email] => :environment do |_t, args|
+  # mark_finished=true asserts that the week's scores are final: sets
+  # finished on the week's games (for playoff weeks, the round's rows) through
+  # the model so side bet callbacks run, then recalculates the affected
+  # members' stats (lifetime records feed Movers and Shakers). This writes to
+  # the database; it is not undone after the preview.
+  #   rake "newsletter:preview[15,2026,,true]"
+  task :preview, [:week, :year, :email, :mark_finished] => :environment do |_t, args|
     week = (args[:week].presence || SeasonCalendar.last_completed_week).to_i
     year = (args[:year].presence || SeasonCalendar.season_year).to_i
     email = args[:email].presence || User::ADMIN_LIST.first
     abort "Preview covers weeks 1-17 (got #{week})" unless (1..17).cover?(week)
     abort "#{email} is not a league member email" unless User.exists?(email: email)
+
+    if args[:mark_finished].to_s == "true"
+      games = if PlayoffBracket.playoff_week?(week)
+                PlayoffBracket.new(year: year, week: week).games
+              else
+                Game.unscoped.where(season_year: year, week: week).to_a
+              end
+      abort "No games found for #{year} week #{week}" if games.empty?
+
+      unfinished = games.reject(&:finished)
+      unfinished.each { |game| game.update!(finished: true) }
+      puts "Marked #{unfinished.size} of #{games.size} game rows finished."
+      if unfinished.any?
+        user_ids = unfinished.flat_map { |game| [game.user_id, game.opponent_id] }.uniq
+        user_ids.each do |user_id|
+          CalculateStatsJob.new.perform(user_id)
+          CalculateStatsJob.new.perform_year(user_id, year)
+        end
+        puts "Recalculated stats for #{user_ids.size} members."
+      end
+    end
 
     puts "Sending newsletter preview for #{year} week #{week} to #{email}..."
     if PlayoffBracket.playoff_week?(week)
