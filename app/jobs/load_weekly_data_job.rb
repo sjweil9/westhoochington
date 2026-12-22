@@ -77,6 +77,9 @@ class LoadWeeklyDataJob < ApplicationJob
       # second week of a playoff round only merges into the round's row; never
       # create one (the hourly next-week loader used to leave phantom rows here)
       next if [15, 17].include?(week)
+      # never re-load a round's first week over a row that already holds both
+      # weeks (this overwrote the 2023-2025 playoff totals with week one)
+      next if game&.loaded_second_week_data
 
       game ||= Game.new
 

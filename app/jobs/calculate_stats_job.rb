@@ -454,10 +454,12 @@ class CalculateStatsJob < ApplicationJob
     GameLevelStat.first_or_create.update(narrowest_margin: json)
   end
 
+  # season_year string => playoff rounds are two weeks (2015 on, as in
+  # Season#two_game_playoff?). Not read from Season rows: the current season
+  # has none until it ends, and its two-week round totals would otherwise
+  # land in the single-week record lists.
   def two_game_playoff_years
-    @two_game_playoff_years ||= Season.all.reduce({}) do |memo, season|
-      memo.merge(season.season_year.to_s => season.two_game_playoff?)
-    end
+    @two_game_playoff_years ||= Hash.new { |memo, year| memo[year] = year.to_i >= 2015 }
   end
 
   ##################################################################################

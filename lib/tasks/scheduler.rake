@@ -94,6 +94,29 @@ namespace :stats do
     LoadWeeklyDataJob.new.perform_season_data(Date.today.year)
   end
 
+  desc "Rebuild two-week playoff round rows from ESPN (totals, week splits, finished), drop stale/phantom rows, recalc stats"
+  # rake "stats:repair_playoff_rounds[2021 2023 2024 2025]"   DRY_RUN=1 to preview without writing
+  task :repair_playoff_rounds, [:years] => :environment do |_t, args|
+    years = args[:years].to_s.split(/[\s,]+/).map(&:to_i)
+    abort "Give years >= #{PlayoffRoundRepair::FIRST_SEASON}" if years.empty? || years.any? { |y| y < PlayoffRoundRepair::FIRST_SEASON }
+    dry_run = ENV["DRY_RUN"].present?
+
+    years.each do |year|
+      report = PlayoffRoundRepair.new(year: year, dry_run: dry_run).call
+      puts "#{dry_run ? '[DRY RUN] ' : ''}#{report.except(:changes).inspect}"
+      report[:changes].each { |change| puts "  #{change}" }
+    end
+    next if dry_run
+
+    puts "Recalculating stats..."
+    User.all.each do |user|
+      CalculateStatsJob.new.perform(user.id)
+      years.each { |year| CalculateStatsJob.new.perform_year(user.id, year) }
+    end
+    CalculateStatsJob.new.perform_game_level
+    puts "Done."
+  end
+
   task :load_csv => :environment do
     LoadWeeklyDataJob.new.perform_csv
   end
