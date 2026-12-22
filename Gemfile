@@ -1,14 +1,14 @@
 source 'https://rubygems.org'
 git_source(:github) { |repo| "https://github.com/#{repo}.git" }
 
-ruby '3.1.0'
+ruby '3.4.12'
 
 # Bundle edge Rails instead: gem 'rails', github: 'rails/rails'
 gem 'rails', '~> 6.1'
 # Use postgresql as the database for Active Record
 gem 'pg'
 # Use Puma as the app server
-gem 'puma'
+gem 'puma', '~> 6.6'
 # Use SCSS for stylesheets
 gem 'sass-rails'
 # Use Uglifier as compressor for JavaScript assets
@@ -41,6 +41,18 @@ gem 'jquery-rails'
 gem 'bootstrap', '~> 4.3.1'
 gem 'hirb'
 gem 'sync'
+
+# Default gems that Ruby 3.4 moved to bundled gems (or that Ruby 4.0 will);
+# Rails 6.1 and our CSV import/backup code require them, so they must be
+# declared explicitly.
+gem 'base64'
+gem 'benchmark'
+gem 'bigdecimal', '~> 3.1'
+gem 'csv'
+gem 'drb'
+gem 'logger'
+gem 'mutex_m'
+gem 'ostruct'
 
 # Use ActiveStorage variant
 # gem 'mini_magick', '~> 4.8'
