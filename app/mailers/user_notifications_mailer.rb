@@ -27,17 +27,21 @@ class UserNotificationsMailer < ApplicationMailer
     mail(to: emails, subject: preview ? "[PREVIEW] #{subject}" : subject)
   end
 
-  def send_playoff_newsletter(emails, week, year)
-    set_basic_variables(week, year, true)
-    @championship_games = @games.select { |game| championship_bracket?(game) }
-    @irrelevant_games = @games.select { |game| irrelevant?(game) }
-    @sacko_games = @games.select { |game| sacko?(game) }
-    if @week >= 16
-      @championship_game = @championship_games.detect { |game| game.user.send("games_#{@year}").detect { |g| g.week == 14 }.won? }
-      @third_place_game = @championship_games.detect { |game| game.user.send("games_#{@year}").detect { |g| g.week == 14 }.lost? }
-    end
-    set_random_playoff_messages!
-    mail(to: emails, subject: "Weekly Westhoochington - #{year} Playoffs - Week #{week - 13}")
+  # Weeks 14-17: two two-week rounds (see PlayoffBracket). Mid-round weeks
+  # (14, 16) show leads; post-round weeks (15, 17) show final results.
+  # preview: as in send_newsletter.
+  def send_playoff_newsletter(emails, week, year, preview = false)
+    @year = year.to_i
+    @week = week.to_i
+    @preview = preview
+    @bracket = PlayoffBracket.new(year: @year, week: @week)
+    @games = @bracket.games
+    @games_by_group = @bracket.games_by_group
+    @trend_breakers = @bracket.round_complete? ? calculate_trend_breakers : { tie: [], lead: [], trend: [] }
+    @title = "#{@year} Playoffs - Round #{@bracket.round}, Week #{@bracket.round_complete? ? 2 : 1}"
+    set_llm_playoff_messages! || set_random_playoff_messages!
+    subject = "Weekly Westhoochington - #{@title}"
+    mail(to: emails, subject: preview ? "[PREVIEW] #{subject}" : subject)
   end
 
   def send_podcast_blast(subject, body, podcast_link)
@@ -49,35 +53,15 @@ class UserNotificationsMailer < ApplicationMailer
 
   private
 
-  def set_basic_variables(week, year, playoff = false)
+  def set_basic_variables(week, year)
     @year = year
     @week = week
-    @games = Game.includes(game_joins).references(game_joins).where(week: [15, 17].include?(@week) ? @week - 1 : @week, season_year: @year).all
-    @games = Game.unscoped.includes(game_joins).references(game_joins).where(week: [15, 17].include?(@week) ? @week - 1 : @week, season_year: @year).all if playoff
+    @games = Game.includes(game_joins).references(game_joins).where(week: @week, season_year: @year).all
     @season_games = Game.includes(game_joins).references(game_joins).where(season_year: @year).all
     @users = User.includes(user_joins).references(user_joins).where(id: @games.map(&:user_id)).all
     @trend_breakers = calculate_trend_breakers
     @record_setters = calculate_record_setters
     @resolved_side_hustles = GameSideBet.where(game_id: @games.map(&:id)).all.map(&:side_bet_acceptances).flatten
-  end
-
-  def championship_bracket?(game)
-    game.user.playoff_seed(@year) <= 4 && game.user.playoff_seed(@year) < game.opponent.playoff_seed(@year)
-  end
-
-  def irrelevant?(game)
-    return false if championship_bracket?(game)
-    return false unless game.user.playoff_seed(@year) < game.opponent.playoff_seed(@year)
-    return true if [5, 6, 7, 8].include?(game.user.playoff_seed(@year))
-    return false unless @week >= 16
-
-    game.user.send("games_#{@year}").detect { |game| game.week == 14 }.won?
-  end
-
-  def sacko?(game)
-    return false unless game.user.playoff_seed(@year) < game.opponent.playoff_seed(@year)
-
-    game.user.playoff_seed(@year) >= 9 && !irrelevant?(game)
   end
 
   def last_week
@@ -94,7 +78,9 @@ class UserNotificationsMailer < ApplicationMailer
 
   def calculate_trend_breakers
     @games.reduce(tie: [], lead: [], trend: []) do |memo, game|
-      record = game.user.calculated_stats.lifetime_record.dig(game.opponent_id.to_s, 'record_string')
+      record = game.user.calculated_stats&.lifetime_record&.dig(game.opponent_id.to_s, 'record_string')
+      next memo if record.blank?
+
       if established_tie?(record, game)
         memo[:tie] << game
       elsif took_lead?(record, game)
@@ -242,17 +228,42 @@ class UserNotificationsMailer < ApplicationMailer
     }
   end
 
-  def set_random_playoff_messages!
-    win_key = [15, 17].include?(@week.to_i) ? 'won' : 'winning'
+  # LLM-written playoff sections. Returns false to fall back to templates.
+  def set_llm_playoff_messages!
+    result = NewsletterContentService.new(week: @week, year: @year, featured: { trend_breakers: @trend_breakers },
+                                          playoff_bracket: @bracket).call
+    @llm_failure_reason = result.failure_reason
+    return false unless result.success?
 
-    @narrow_win_messages = I18n.t("newsletter.playoffs.#{win_key}.narrow").keys.map { |key| ["newsletter.playoffs.#{win_key}.narrow", key].join('.') }
-    @medium_win_messages = I18n.t("newsletter.playoffs.#{win_key}.medium").keys.map { |key| ["newsletter.playoffs.#{win_key}.medium", key].join('.') }
-    @big_win_messages = I18n.t("newsletter.playoffs.#{win_key}.big").keys.map { |key| ["newsletter.playoffs.#{win_key}.big", key].join('.') }
-    @words_of_wisdom = random_playoff_wisdom
+    rendered = NewsletterContentRenderer.new(link_builder: ->(user_id) { user_profile_url(user_id) })
+                                        .render(result.sections)
+    @playoff_intro = rendered["intro"]
+    @matchup_messages = PlayoffBracket::GROUPS.index_with do |group|
+      Array(rendered[NewsletterContentService::PLAYOFF_MATCHUP_FIELDS.fetch(group)])
+    end
+    @movers_lines = rendered["movers_and_shakers"]
+    @words_of_wisdom = rendered["words_of_wisdom"]
+    @robots_think = rendered["robots_think"]
+    true
   end
 
-  def set_random_playoff_round_over_messages!
-    # TODO: messages for second week of each playoff round
+  def set_random_playoff_messages!
+    @matchup_messages = @games_by_group.transform_values do |games|
+      games.map { |game| ERB::Util.html_escape(random_playoff_game_message(game)) }
+    end
+    @words_of_wisdom = @week == 17 ? nil : random_playoff_wisdom.html_safe
+  end
+
+  def random_playoff_game_message(game)
+    win_key = @bracket.round_complete? ? 'won' : 'winning'
+    size = if game.margin.abs > 30 then 'big'
+           elsif game.margin.abs > 10 then 'medium'
+           else 'narrow'
+           end
+    base_key = "newsletter.playoffs.#{win_key}.#{size}"
+    I18n.t("#{base_key}.#{I18n.t(base_key).keys.sample}",
+           winner: game.winner.random_nickname, loser: game.loser.random_nickname,
+           winning_score: game.winning_score, losing_score: game.losing_score)
   end
 
   def random_playoff_wisdom

@@ -7,12 +7,18 @@
 #
 # Usage:
 #   NewsletterPromptBuilder.new(year: 2026, max_queries: 5).system_prompt
+#   NewsletterPromptBuilder.new(year: 2026, max_queries: 5, playoffs: true).system_prompt
+#
+# The playoff newsletter adds docs/newsletter/PLAYOFF_GUIDE.md after the
+# general guide.
 class NewsletterPromptBuilder
   GUIDE_PATH = Rails.root.join("docs/newsletter/GUIDE.md")
+  PLAYOFF_GUIDE_PATH = Rails.root.join("docs/newsletter/PLAYOFF_GUIDE.md")
   STYLE_EXAMPLE_COUNT = 15
   STYLE_EXAMPLE_MAX_LENGTH = 300
 
-  def initialize(year:, max_queries:)
+  def initialize(year:, max_queries:, playoffs: false)
+    @playoffs = playoffs
     @year = year.to_i
     @max_queries = max_queries
     @schema_builder = QuerySchemaBuilder.new(user: nil)
@@ -23,6 +29,7 @@ class NewsletterPromptBuilder
       role_description,
       trust_boundaries,
       File.read(GUIDE_PATH),
+      (File.read(PLAYOFF_GUIDE_PATH) if @playoffs),
       style_examples,
       writing_rules,
       query_tool_section,
@@ -30,17 +37,30 @@ class NewsletterPromptBuilder
       @schema_builder.schema_guide,
       member_roster,
       current_date_context
-    ].join("\n\n")
+    ].compact.join("\n\n")
   end
 
   private
 
   def role_description
+    return playoff_role_description if @playoffs
+
     <<~PROMPT.strip
       You are the writer of the "Weekly Westhoochington", the weekly email
       newsletter of a single long-running fantasy football league. Each run you
       receive a JSON digest of one regular-season week and return the
       newsletter's prose sections as JSON. That is your only task.
+    PROMPT
+  end
+
+  def playoff_role_description
+    <<~PROMPT.strip
+      You are the writer of the "Weekly Westhoochington", the weekly email
+      newsletter of a single long-running fantasy football league. This run
+      is a PLAYOFF edition: you receive a JSON digest of one playoff week and
+      return the newsletter's prose sections as JSON. The Playoff Newsletter
+      section of the guide overrides the regular-season section notes. That
+      is your only task.
     PROMPT
   end
 

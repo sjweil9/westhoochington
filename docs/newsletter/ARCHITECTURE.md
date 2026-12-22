@@ -3,8 +3,23 @@
 The regular-season "Weekly Westhoochington" email (weeks 1–13) gets its prose
 from Claude: one blurb per existing section plus a closing "What the robots
 think" analysis. Tables (matchup independent rankings, standings, record book
-lists, side hustles) are still rendered by code. The playoff newsletter is
-unchanged (I18n templates).
+lists, side hustles) are still rendered by code.
+
+The playoff newsletter (weeks 14-17) uses the same service with a
+`PlayoffBracket`: `PlayoffNewsletterDigestBuilder` writes the digest (round,
+mid-round vs complete, bracket rules and membership, matchups grouped as
+championship / third_place / irrelevance / sacko), the prompt adds
+`docs/newsletter/PLAYOFF_GUIDE.md`, and the LLM returns an intro, one blurb
+per matchup per group (each must mention both teams), movers and shakers
+after a round ends, words of wisdom while games remain, and robots_think.
+Fallback is the I18n `newsletter.playoffs` templates.
+
+Playoff rounds are two weeks, stored as one game per round at weeks 14 and
+16 (the loader merges weeks 15/17 into them). `PlayoffBracket` dedupes stale
+rows and classifies games: seeds 1-4 championship; Sacko bracket is seeds
+9-12 through 2025 and, from 2026, the bottom three seeds plus the lowest
+points-for non-playoff team; round 2 by round 1 results within each bracket.
+`SeasonCalendar` keeps the Tuesday week count going into January (week 17).
 
 ## Flow
 
@@ -71,6 +86,7 @@ The SQL tool reuses StatBot's allowlist, `QuerySqlValidator`, DDL and
   prompt caching within the tool loop).
 - Logs are tagged `[Newsletter]`: per-call token usage, each query's purpose,
   SQL and row count, repairs, and the fallback reason.
+- `rake "newsletter:preview[15,2026]"` works for playoff weeks too.
 - `rake "newsletter:preview[7,2026]"` sends the full newsletter (LLM sections
   included) to the admin only, with a `[PREVIEW]` subject and a note in the
   body if it fell back to templates. A third argument picks another member's

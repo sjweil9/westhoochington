@@ -4,67 +4,30 @@
   <meta content='text/html; charset=UTF-8' http-equiv='Content-Type' />
 </head>
 <body>
-<h1>Weekly Westhoochington - <%= @year %> Playoffs #<%= @week - 12 %></h1>
-<p>Let's check in on the playoff matchups:</p>
-<% if @week < 15 %>
-  <h2>Championship Rounds</h2>
-  <% @championship_games.each do |game| %>
-    <h3><%= game.user.random_nickname %> (<%= game.user.playoff_seed(@year) %>) vs. <%= game.opponent.random_nickname %> (<%= game.opponent.playoff_seed(@year) %>)</h3>
-    <% if game.margin.abs > 30 %>
-      <%= I18n.t(@big_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-    <% elsif game.margin.abs > 10 %>
-      <%= I18n.t(@medium_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-    <% else %>
-      <%= I18n.t(@narrow_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-    <% end %>
-  <% end %>
-<% else %>
-  <h2>The Finale</h2>
-    <h3><%= @championship_game.user.random_nickname %> (<%= @championship_game.user.playoff_seed(@year) %>) vs. <%= @championship_game.opponent.random_nickname %> (<%= @championship_game.opponent.playoff_seed(@year) %>)</h3>
-    <% if @championship_game.margin.abs > 30 %>
-      <%= I18n.t(@big_win_messages.sample, winner: @championship_game.winner.random_nickname, loser: @championship_game.loser.random_nickname, winning_score: @championship_game.winning_score, losing_score: @championship_game.losing_score) %>
-    <% elsif @championship_game.margin.abs > 10 %>
-      <%= I18n.t(@medium_win_messages.sample, winner: @championship_game.winner.random_nickname, loser: @championship_game.loser.random_nickname, winning_score: @championship_game.winning_score, losing_score: @championship_game.losing_score) %>
-    <% else %>
-      <%= I18n.t(@narrow_win_messages.sample, winner: @championship_game.winner.random_nickname, loser: @championship_game.loser.random_nickname, winning_score: @championship_game.winning_score, losing_score: @championship_game.losing_score) %>
-    <% end %>
-  <h2>Ye Olde 3rd Place Game</h2>
-    <h3><%= @third_place_game.user.random_nickname %> (<%= @third_place_game.user.playoff_seed(@year) %>) vs. <%= @third_place_game.opponent.random_nickname %> (<%= @third_place_game.opponent.playoff_seed(@year) %>)</h3>
-    <% if @third_place_game.margin.abs > 30 %>
-      <%= I18n.t(@big_win_messages.sample, winner: @third_place_game.winner.random_nickname, loser: @third_place_game.loser.random_nickname, winning_score: @third_place_game.winning_score, losing_score: @third_place_game.losing_score) %>
-    <% elsif @third_place_game.margin.abs > 10 %>
-      <%= I18n.t(@medium_win_messages.sample, winner: @third_place_game.winner.random_nickname, loser: @third_place_game.loser.random_nickname, winning_score: @third_place_game.winning_score, losing_score: @third_place_game.losing_score) %>
-    <% else %>
-      <%= I18n.t(@narrow_win_messages.sample, winner: @third_place_game.winner.random_nickname, loser: @third_place_game.loser.random_nickname, winning_score: @third_place_game.winning_score, losing_score: @third_place_game.losing_score) %>
-    <% end %>
-<% end %>
-<h2>The Irrelevance Bowl</h2>
-<p>In the matchups between people who are now playing for absolutely nothing (except of course for pride and the immortal glory that comes from padding your <a href="http://www.westhoochington.com/hall-of-fame">historical stats</a>):</p>
-<% @irrelevant_games.each do |game| %>
-  <h3><%= game.user.random_nickname %> (<%= game.user.playoff_seed(@year) %>) vs. <%= game.opponent.random_nickname %> (<%= game.opponent.playoff_seed(@year) %>)</h3>
-  <% if game.margin.abs > 30 %>
-    <%= I18n.t(@big_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-  <% elsif game.margin.abs > 10 %>
-    <%= I18n.t(@medium_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-  <% else %>
-    <%= I18n.t(@narrow_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
+<h1>Weekly Westhoochington - <%= @title %></h1>
+<p><%= @playoff_intro || "Let's check in on the playoff matchups:" %></p>
+<% group_headers = {
+     championship: [@bracket.round == 1 ? 'Championship Rounds' : 'The Finale', nil],
+     third_place: ['Ye Olde 3rd Place Game', nil],
+     irrelevance: ['The Irrelevance Bowl', 'In the matchups between people who are now playing for absolutely nothing (except of course for pride and the immortal glory that comes from padding your <a href="http://www.westhoochington.com/hall-of-fame">historical stats</a>):'.html_safe],
+     sacko: ['The Sacko Bowl', "Who will the Butler be? Let's check in:"]
+   } %>
+<% @games_by_group.each do |group, games| %>
+  <% next if games.empty? %>
+  <h2><%= group_headers[group][0] %></h2>
+  <% if group_headers[group][1] %><p><%= group_headers[group][1] %></p><% end %>
+  <% games.each_with_index do |game, idx| %>
+    <h3><a href="<%= user_profile_url(game.user_id) %>"><%= game.user.random_nickname %></a> (<%= @bracket.seed(game.user_id) %>) <%= game.active_total.to_f.round(2) %> vs. <a href="<%= user_profile_url(game.opponent_id) %>"><%= game.opponent.random_nickname %></a> (<%= @bracket.seed(game.opponent_id) %>) <%= game.opponent_active_total.to_f.round(2) %></h3>
+    <p><%= @matchup_messages.dig(group, idx) %></p>
   <% end %>
 <% end %>
-<h2>The Sacko Bowl</h2>
-<p>Who will the Butler be? Let's check in:</p>
-<% @sacko_games.each do |game| %>
-  <h3><%= game.user.random_nickname %> (<%= game.user.playoff_seed(@year) %>) vs. <%= game.opponent.random_nickname %> (<%= game.opponent.playoff_seed(@year) %>)</h3>
-  <% if game.margin.abs > 30 %>
-    <%= I18n.t(@big_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-  <% elsif game.margin.abs > 10 %>
-    <%= I18n.t(@medium_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-  <% else %>
-    <%= I18n.t(@narrow_win_messages.sample, winner: game.winner.random_nickname, loser: game.loser.random_nickname, winning_score: game.winning_score, losing_score: game.losing_score) %>
-  <% end %>
-<% end %>
-<% if [15, 17].include?(@week) %>
-  <h3>Movers and Shakers</h3>
-  <% if @trend_breakers[:tie].empty? && @trend_breakers[:lead].empty? %>
+<% if @bracket.round_complete? %>
+  <h2>Movers and Shakers</h2>
+  <% if @movers_lines.present? %>
+    <% @movers_lines.each do |line| %>
+      <p><%= line %></p>
+    <% end %>
+  <% elsif @trend_breakers.values.all?(&:empty?) %>
     <p>Nobody broke any historical trends this week. Guess sometimes the earth just keeps turning...</p>
   <% else %>
     <% @trend_breakers[:tie].each do |game| %>
@@ -78,11 +41,18 @@
     <% end %>
   <% end %>
 <% end %>
-<h2>Words of Wisdom</h2>
-  <% if @week.to_i == 16 %>
-  No wisdom left to be had. It's all behind us, fuckers.
-  <% else %>
-  <%= @words_of_wisdom.html_safe %>
+<% if @words_of_wisdom.present? %>
+  <h2>Words of Wisdom</h2>
+  <p><%= @words_of_wisdom %></p>
+<% end %>
+<% if @robots_think.present? %>
+  <h2>What the robots think</h2>
+  <% @robots_think.each do |paragraph| %>
+    <p><%= paragraph %></p>
   <% end %>
+<% end %>
+<% if @preview && @llm_failure_reason %>
+  <p><em>Preview note: LLM content fell back to templates: <%= @llm_failure_reason %></em></p>
+<% end %>
 </body>
 </html>

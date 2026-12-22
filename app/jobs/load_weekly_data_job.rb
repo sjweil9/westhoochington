@@ -72,6 +72,9 @@ class LoadWeeklyDataJob < ApplicationJob
         game.save
         next
       end
+      # second week of a playoff round only merges into the round's row; never
+      # create one (the hourly next-week loader used to leave phantom rows here)
+      next if [15, 17].include?(week)
 
       game ||= Game.new
 

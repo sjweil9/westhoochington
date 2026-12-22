@@ -14,8 +14,14 @@
 # The message history is append-only: assistant turns (thinking blocks
 # included) are passed back exactly as returned, which Sonnet 5.5 requires.
 #
+# Playoff weeks (14-17) pass a PlayoffBracket: the digest, requested sections
+# and prompt switch to the playoff newsletter (one blurb per matchup, grouped
+# by bracket).
+#
 # Usage:
 #   result = NewsletterContentService.new(week: 7, year: 2026, featured: { ... }).call
+#   result = NewsletterContentService.new(week: 15, year: 2026, featured: { trend_breakers: ... },
+#                                         playoff_bracket: PlayoffBracket.new(year: 2026, week: 15)).call
 #   result.success? # => true
 #   result.sections # => { "high_score" => "...", "robots_think" => [...], ... }
 class NewsletterContentService
@@ -57,7 +63,11 @@ class NewsletterContentService
     end
   end
 
-  def initialize(week:, year:, featured:, llm_adapter: nil)
+  PLAYOFF_MATCHUP_FIELDS = PlayoffBracket::GROUPS.index_with { |group| "#{group}_matchups" }.freeze
+  FINAL_PLAYOFF_WEEK = 17
+
+  def initialize(week:, year:, featured:, llm_adapter: nil, playoff_bracket: nil)
+    @playoff_bracket = playoff_bracket
     @week = week.to_i
     @year = year.to_i
     @featured = featured
@@ -66,15 +76,17 @@ class NewsletterContentService
   end
 
   def call
-    digest_builder = NewsletterDigestBuilder.new(week: @week, year: @year, featured: @featured)
     digest = digest_builder.build
     @validator = NewsletterContentValidator.new(
       sections: sections,
       allowed_user_ids: User.pluck(:id),
       required_mentions: required_mentions,
-      known_numbers: numbers_in(digest)
+      known_numbers: numbers_in(digest),
+      array_limits: playoff_array_limits,
+      required_item_mentions: playoff_item_mentions
     )
-    system_prompt = NewsletterPromptBuilder.new(year: @year, max_queries: MAX_QUERIES).system_prompt
+    system_prompt = NewsletterPromptBuilder.new(year: @year, max_queries: MAX_QUERIES,
+                                                playoffs: playoff?).system_prompt
     messages = [{ role: "user", content: user_message(digest) }]
 
     Result.new(sections: run_loop(system_prompt, messages))
@@ -89,6 +101,8 @@ class NewsletterContentService
 
   # Fields requested from the LLM this week; mirrors what the template shows.
   def sections
+    return playoff_sections if playoff?
+
     @sections ||= begin
       fields = NewsletterContentValidator::ALWAYS_REQUESTED.dup
       fields << "overperformer" if @featured[:overperformer]
@@ -98,6 +112,48 @@ class NewsletterContentService
   end
 
   private
+
+  def playoff?
+    @playoff_bracket.present?
+  end
+
+  def digest_builder
+    @digest_builder ||= if playoff?
+                          PlayoffNewsletterDigestBuilder.new(bracket: @playoff_bracket, featured: @featured)
+                        else
+                          NewsletterDigestBuilder.new(week: @week, year: @year, featured: @featured)
+                        end
+  end
+
+  # intro, one blurb per matchup in each non-empty bracket group, movers and
+  # shakers once a round is over, words of wisdom while games remain, robots.
+  def playoff_sections
+    @sections ||= begin
+      fields = ["intro"]
+      digest_builder.matchup_pairs_by_group.each do |group, pairs|
+        fields << PLAYOFF_MATCHUP_FIELDS.fetch(group) if pairs.any?
+      end
+      fields << "movers_and_shakers" if @playoff_bracket.round_complete?
+      fields << "words_of_wisdom" unless @week == FINAL_PLAYOFF_WEEK
+      fields << "robots_think"
+    end
+  end
+
+  def playoff_array_limits
+    return {} unless playoff?
+
+    digest_builder.matchup_pairs_by_group.each_with_object({}) do |(group, pairs), memo|
+      memo[PLAYOFF_MATCHUP_FIELDS.fetch(group)] = { min: pairs.size, max: pairs.size } if pairs.any?
+    end
+  end
+
+  def playoff_item_mentions
+    return {} unless playoff?
+
+    digest_builder.matchup_pairs_by_group.each_with_object({}) do |(group, pairs), memo|
+      memo[PLAYOFF_MATCHUP_FIELDS.fetch(group)] = pairs if pairs.any?
+    end
+  end
 
   def run_loop(system_prompt, messages)
     repairs = 0
@@ -167,7 +223,7 @@ class NewsletterContentService
 
   def user_message(digest)
     <<~MESSAGE.strip
-      Here is the digest for week #{@week} of the #{@year} season.
+      Here is the digest for #{playoff? ? "playoff " : ""}week #{@week} of the #{@year} season.
 
       <week_digest>
       #{digest.to_json}

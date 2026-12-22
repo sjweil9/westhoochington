@@ -2,9 +2,9 @@ namespace :stats do
   desc "This task is called by the Heroku scheduler add-on"
   task :load_weekly_data, [:override_day] => :environment do |_t, args|
     # last scoring week still not complete, wait until Tuesday to load
-    last_week = Time.now.strftime('%U').to_i - 36
+    last_week = SeasonCalendar.last_completed_week
     if (Time.now.tuesday? && last_week.positive? && last_week <= 17) || args[:override_day]
-      current_year = Time.now.strftime('%Y')
+      current_year = SeasonCalendar.season_year.to_s
       puts "Starting weekly data load for week #{last_week} year #{current_year}..."
       LoadWeeklyDataJob.perform_now(last_week, current_year)
       puts "Completed weekly data load."
@@ -126,16 +126,17 @@ namespace :newsletter do
 
   desc "Called by Heroku scheduler to send newsletter"
   task :send, [:override_day] => :environment do |_t, args|
-    week = Time.now.strftime('%U').to_i - 36
-    year = Date.today.year
+    week = SeasonCalendar.last_completed_week
+    year = SeasonCalendar.season_year
     if (Time.now.tuesday? && week.positive? && week <= 17) || args[:override_day]
-      relevant_week = [15, 17].include?(week) ? week - 1 : week
-      involved_users = Game.where(season_year: year, week: relevant_week).map(&:user).reduce([]) { |emails, user| user.newsletter ? emails + [user.email] : emails }
+      if PlayoffBracket.playoff_week?(week)
+        user_ids = PlayoffBracket.new(year: year, week: week).user_ids
+        emails = User.where(id: user_ids, newsletter: true).pluck(:email)
+        abort "No playoff games found for #{year} week #{week}; not sending" if emails.empty?
 
-      if week >= 14 && week <= 17
-        involved_users = Game.unscoped.where(season_year: year, week: relevant_week).map(&:user).reduce([]) { |emails, user| user.newsletter ? emails + [user.email] : emails }
-        UserNotificationsMailer.send_playoff_newsletter(involved_users, week, year).deliver
+        UserNotificationsMailer.send_playoff_newsletter(emails, week, year).deliver
       elsif week <= 13
+        involved_users = Game.where(season_year: year, week: week).map(&:user).reduce([]) { |emails, user| user.newsletter ? emails + [user.email] : emails }
         UserNotificationsMailer.send_newsletter(involved_users, week, year).deliver
       end
     end
@@ -143,14 +144,18 @@ namespace :newsletter do
 
   desc "Send a preview of the weekly newsletter (LLM sections included) to one league member, default admin"
   task :preview, [:week, :year, :email] => :environment do |_t, args|
-    week = (args[:week].presence || Time.now.strftime('%U').to_i - 36).to_i
-    year = (args[:year].presence || Date.today.year).to_i
+    week = (args[:week].presence || SeasonCalendar.last_completed_week).to_i
+    year = (args[:year].presence || SeasonCalendar.season_year).to_i
     email = args[:email].presence || User::ADMIN_LIST.first
-    abort "Preview only covers regular season weeks 1-13 (got #{week})" unless (1..13).cover?(week)
+    abort "Preview covers weeks 1-17 (got #{week})" unless (1..17).cover?(week)
     abort "#{email} is not a league member email" unless User.exists?(email: email)
 
     puts "Sending newsletter preview for #{year} week #{week} to #{email}..."
-    UserNotificationsMailer.send_newsletter([email], week, year, true).deliver
+    if PlayoffBracket.playoff_week?(week)
+      UserNotificationsMailer.send_playoff_newsletter([email], week, year, true).deliver
+    else
+      UserNotificationsMailer.send_newsletter([email], week, year, true).deliver
+    end
     puts "Sent. Logs tagged [Newsletter] show token usage, queries, and any fallback reason."
   end
 

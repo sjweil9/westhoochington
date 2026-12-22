@@ -21,13 +21,21 @@ class NewsletterContentValidator
     "projections" => 600,
     "mir_header" => 120,
     "standings" => 400,
-    "record_books_intro" => 300
+    "record_books_intro" => 300,
+    "intro" => 500,
+    "words_of_wisdom" => 500
   }.freeze
 
   ARRAY_FIELDS = {
     "mir_body" => { min: 1, max: 3, length: 400 },
     "movers_and_shakers" => { min: 1, max: 10, length: 400 },
-    "robots_think" => { min: 2, max: 5, length: 1200 }
+    "robots_think" => { min: 2, max: 5, length: 1200 },
+    # Playoff newsletter: one entry per matchup, in digest order. The exact
+    # count is set per week via array_limits.
+    "championship_matchups" => { min: 1, max: 2, length: 600 },
+    "third_place_matchups" => { min: 1, max: 1, length: 600 },
+    "irrelevance_matchups" => { min: 1, max: 4, length: 600 },
+    "sacko_matchups" => { min: 1, max: 2, length: 600 }
   }.freeze
 
   ALWAYS_REQUESTED = %w[high_score narrowest biggest projections mir_header mir_body standings
@@ -59,8 +67,13 @@ class NewsletterContentValidator
     { type: "object", properties: properties, required: sections, additionalProperties: false }
   end
 
-  def initialize(sections:, allowed_user_ids:, required_mentions: {}, known_numbers: [])
+  # array_limits: per-field overrides of ARRAY_FIELDS (e.g. an exact count).
+  # required_item_mentions: { field => [[user ids for entry 0], [entry 1], ...] }.
+  def initialize(sections:, allowed_user_ids:, required_mentions: {}, known_numbers: [],
+                 array_limits: {}, required_item_mentions: {})
     @sections = sections
+    @array_limits = ARRAY_FIELDS.merge(array_limits.transform_keys(&:to_s)) { |_field, base, override| base.merge(override) }
+    @required_item_mentions = required_item_mentions.transform_keys(&:to_s)
     @allowed_user_ids = allowed_user_ids.map(&:to_i).to_set
     @required_mentions = required_mentions.transform_keys(&:to_s)
     @known_2dp = Set.new
@@ -86,6 +99,7 @@ class NewsletterContentValidator
     total = @sections.sum { |field| Array(parsed[field]).sum(&:length) }
     errors << "Total length #{total} exceeds #{MAX_TOTAL_LENGTH} characters." if total > MAX_TOTAL_LENGTH
     errors.concat(mention_errors(parsed))
+    errors.concat(item_mention_errors(parsed))
     errors
   end
 
@@ -112,7 +126,7 @@ class NewsletterContentValidator
 
   def field_errors(field, value)
     if ARRAY_FIELDS.key?(field)
-      limits = ARRAY_FIELDS[field]
+      limits = @array_limits[field]
       errors = []
       unless value.size.between?(limits[:min], limits[:max])
         errors << "#{field} must have #{limits[:min]}-#{limits[:max]} entries (got #{value.size})."
@@ -171,6 +185,18 @@ class NewsletterContentValidator
       text = Array(parsed[field]).join(" ")
       missing = Array(user_ids).reject { |id| text.include?("{{user:#{id}}}") }
       missing.any? ? ["#{field} must mention #{missing.map { |id| "{{user:#{id}}}" }.join(' and ')}."] : []
+    end
+  end
+
+  def item_mention_errors(parsed)
+    @required_item_mentions.flat_map do |field, entries|
+      next [] unless parsed[field].is_a?(Array)
+
+      entries.each_with_index.flat_map do |user_ids, idx|
+        text = parsed[field][idx].to_s
+        missing = Array(user_ids).reject { |id| text.include?("{{user:#{id}}}") }
+        missing.any? ? ["#{field}[#{idx}] must mention #{missing.map { |id| "{{user:#{id}}}" }.join(' and ')}."] : []
+      end
     end
   end
 
